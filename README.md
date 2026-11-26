@@ -8,6 +8,8 @@ This README covers what the fork changes and how to install it. For everything t
 
 ![Connected-canvas editor showing a Bloom screenshot deck](example.png)
 
+Upstream synced through [`e889033`](https://github.com/ParthJadhav/app-store-screenshots/commit/e889033b68f418952cc65ba897fe2b1ec63d1564). The fork retains theme colors, multi-device bundles and deck zoom alongside the new Duo displays, creative targets and measured bezels. Existing `iphone-duo`, `header`, `search` and `universal` decks remain editable with their original canvases.
+
 ## What This Fork Adds
 
 ### Editor

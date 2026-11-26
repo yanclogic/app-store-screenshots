@@ -1,14 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { DEFAULT_SCREENSHOT_FONT_ID, PROJECT_SCHEMA_VERSION, SCREENSHOT_FONTS, STORAGE_KEY, THEME_COLOR_LABEL, duoCanvas } from "./constants";
-import { cleanHexColor } from "./clean-hex-color";
-import { cleanImportedFont } from "./clean-imported-font";
+import { STORAGE_KEY } from "./constants";
 import { DEFAULT_PROJECT } from "./defaults";
-import { coerceLocalized } from "./locale";
-import { projectValidationError } from "./project-validation";
-import { cleanCallout, cleanLook, cleanScene } from "./scene";
-import { cleanTypography } from "./typography";
-import type { Device, DuoFace, ElementTransform, ImageElement, Look, Orientation, ProjectState, ScreenshotFontId, Slide, TextElement, ThemeColorKey, ThemeColors } from "./types";
+import { normalizeProject } from "./project-schema";
+import type { Device, ProjectState } from "./types";
 
 const HISTORY_LIMIT = 50;
 // Coalesce rapid edits (typing, slider drags) into a single undo step.
@@ -16,262 +11,12 @@ const COALESCE_MS = 500;
 // Debounce file/localStorage writes — frequent enough to feel instant, infrequent enough not to thrash disk.
 const SAVE_DEBOUNCE_MS = 600;
 
-function cleanTransform(value: unknown): ElementTransform | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const raw = value as Partial<ElementTransform>;
-  const required = [raw.x, raw.y, raw.width, raw.height];
-  if (!required.every((n) => typeof n === "number" && Number.isFinite(n))) return undefined;
-  return {
-    x: raw.x!,
-    y: raw.y!,
-    width: Math.max(1, raw.width!),
-    height: Math.max(1, raw.height!),
-    ...(typeof raw.rotation === "number" && Number.isFinite(raw.rotation)
-      ? { rotation: raw.rotation }
-      : {}),
-    ...(typeof raw.zIndex === "number" && Number.isFinite(raw.zIndex)
-      ? { zIndex: raw.zIndex }
-      : {}),
-  };
-}
-
-function cleanThemeColors(value: unknown): ThemeColors | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const cleaned: ThemeColors = {};
-  for (const [themeId, colors] of Object.entries(value)) {
-    if (!colors || typeof colors !== "object") continue;
-    const edits = Object.fromEntries(
-      (Object.keys(THEME_COLOR_LABEL) as ThemeColorKey[])
-        .map((key) => [key, cleanHexColor((colors as Record<string, unknown>)[key])])
-        .filter((entry) => !!entry[1]),
-    );
-    if (Object.keys(edits).length) cleaned[themeId] = edits;
-  }
-  return Object.keys(cleaned).length ? cleaned : undefined;
-}
-
-function cleanTextElement(value: unknown): TextElement | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const raw = value as Partial<TextElement>;
-  if (typeof raw.id !== "string" || !raw.id.trim()) return undefined;
-  const transform = cleanTransform(raw.transform);
-  if (!transform) return undefined;
-  return {
-    id: raw.id,
-    text: coerceLocalized(raw.text as unknown),
-    transform,
-    ...(typeof raw.fontSize === "number" && Number.isFinite(raw.fontSize)
-      ? { fontSize: raw.fontSize }
-      : {}),
-    ...(typeof raw.fontWeight === "number" && Number.isFinite(raw.fontWeight)
-      ? { fontWeight: raw.fontWeight }
-      : {}),
-    ...(typeof raw.color === "string" ? { color: raw.color } : {}),
-    ...(raw.align === "left" || raw.align === "center" || raw.align === "right"
-      ? { align: raw.align }
-      : {}),
-  };
-}
-
-function cleanImageElement(value: unknown): ImageElement | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const raw = value as Partial<ImageElement>;
-  if (typeof raw.id !== "string" || !raw.id.trim() || typeof raw.src !== "string") return undefined;
-  const transform = cleanTransform(raw.transform);
-  if (!transform) return undefined;
-  return {
-    id: raw.id,
-    src: raw.src,
-    transform,
-    ...(raw.fit === "cover" || raw.fit === "contain" ? { fit: raw.fit } : {}),
-    ...(raw.fade &&
-    typeof raw.fade === "object" &&
-    ["top", "bottom", "left", "right"].includes(raw.fade.edge as string) &&
-    typeof raw.fade.amount === "number" &&
-    Number.isFinite(raw.fade.amount)
-      ? {
-          fade: {
-            edge: raw.fade.edge,
-            amount: Math.max(0, Math.min(100, raw.fade.amount)),
-          },
-        }
-      : {}),
-  };
-}
-
-// Early builds had a "Classic Serif" that rendered exactly like Georgia.
-const LEGACY_FONT_IDS: Record<string, ScreenshotFontId> = { "classic-serif": "template-serif" };
-
-function cleanFontId(value: unknown, hasImportedFont: boolean): ScreenshotFontId {
-  if (typeof value !== "string") return DEFAULT_SCREENSHOT_FONT_ID;
-  const id = LEGACY_FONT_IDS[value] ?? value;
-  if (!Object.prototype.hasOwnProperty.call(SCREENSHOT_FONTS, id)) return DEFAULT_SCREENSHOT_FONT_ID;
-  // "Imported font" without a file behind it would render the fallback.
-  if (id === "self-hosted" && !hasImportedFont) return DEFAULT_SCREENSHOT_FONT_ID;
-  return id as ScreenshotFontId;
-}
-
-// Migrate older projects into the current schema while keeping legacy decks
-// visually stable until they explicitly opt into connected canvas.
-function migrateSlide(slide: Slide): Slide {
-  const backgroundColor = cleanHexColor(slide.backgroundColor);
-  const transforms = slide.transforms
-    ? Object.fromEntries(
-        Object.entries(slide.transforms)
-          .map(([id, transform]) => [id, cleanTransform(transform)])
-          .filter((entry): entry is [string, ElementTransform] => !!entry[1]),
-      )
-    : undefined;
-  const textElements = Array.isArray(slide.textElements)
-    ? slide.textElements.map(cleanTextElement).filter((t): t is TextElement => !!t)
-    : undefined;
-  const imageElements = Array.isArray(slide.imageElements)
-    ? slide.imageElements.map(cleanImageElement).filter((image): image is ImageElement => !!image)
-    : undefined;
-  const callout = cleanCallout(slide.callout);
-
-  return {
-    ...slide,
-    label: coerceLocalized(slide.label as unknown),
-    headline: coerceLocalized(slide.headline as unknown),
-    typography: cleanTypography(slide.typography),
-    ...(backgroundColor ? { backgroundColor } : { backgroundColor: undefined }),
-    ...(transforms && Object.keys(transforms).length > 0 ? { transforms } : { transforms: undefined }),
-    ...(textElements && textElements.length > 0 ? { textElements } : { textElements: undefined }),
-    ...(imageElements && imageElements.length > 0 ? { imageElements } : { imageElements: undefined }),
-    ...(callout ? { callout } : { callout: undefined }),
-    ...(slide.duoFace === "inner" || slide.duoFace === "outer" ? { duoFace: slide.duoFace } : { duoFace: undefined }),
-  };
-}
-
-function scaleTransform(transform: ElementTransform, sx: number, sy: number): ElementTransform {
-  return {
-    ...transform,
-    x: transform.x * sx,
-    y: transform.y * sy,
-    width: transform.width * sx,
-    height: transform.height * sy,
-  };
-}
-
-function scaleSlide(slide: Slide, sx: number, sy: number): Slide {
-  const transforms = slide.transforms
-    ? Object.fromEntries(
-        Object.entries(slide.transforms).map(([id, transform]) => [id, transform ? scaleTransform(transform, sx, sy) : transform]),
-      )
-    : undefined;
-  return {
-    ...slide,
-    ...(transforms ? { transforms: transforms as Slide["transforms"] } : {}),
-    ...(slide.textElements ? { textElements: slide.textElements.map((element) => ({ ...element, transform: scaleTransform(element.transform, sx, sy) })) } : {}),
-    ...(slide.imageElements ? { imageElements: slide.imageElements.map((element) => ({ ...element, transform: scaleTransform(element.transform, sx, sy) })) } : {}),
-  };
-}
-
-function slideBoxes(slide: Slide): ElementTransform[] {
-  return [
-    ...Object.values(slide.transforms || {}),
-    ...(slide.textElements || []).map((element) => element.transform),
-    ...(slide.imageElements || []).map((element) => element.transform),
-  ].filter((box): box is ElementTransform => !!box);
-}
-
-/** Face swaps the frame. The page size stays the design canvas, so positions are not rescaled. */
-export function slideForDuoFace(slide: Slide, _orientation: Orientation, _from: DuoFace, to: DuoFace): Slide {
-  return slide.duoFace === to ? slide : { ...slide, duoFace: to };
-}
-
-// Layouts saved on the smaller closed canvas are lifted onto the shared design canvas once.
-export function fitDuoSlidesToFace(slides: Slide[], orientation: Orientation, _face: DuoFace | undefined): Slide[] {
-  const canvas = duoCanvas(orientation, "inner");
-  const outer = duoCanvas(orientation, "outer");
-  let changed = false;
-  const next = slides.map((slide) => {
-    const boxes = slideBoxes(slide);
-    if (!boxes.length) return slide;
-    const fitsOuter = boxes.every((box) => box.width <= outer.cW + 1 && box.height <= outer.cH + 1);
-    const laidOutOnOuter = boxes.some((box) => box.width > outer.cW * 0.55 || box.height > outer.cH * 0.55);
-    if (!fitsOuter || !laidOutOnOuter) return slide;
-    changed = true;
-    return scaleSlide(slide, canvas.cW / outer.cW, canvas.cH / outer.cH);
-  });
-  return changed ? next : slides;
-}
-
-function mergeWithDefaults(parsed: Partial<ProjectState>): ProjectState {
-  const validationError = projectValidationError(parsed);
-  if (validationError) throw new Error(validationError);
-  const connectedCanvas =
-    typeof parsed.connectedCanvas === "boolean"
-      ? parsed.connectedCanvas
-      : false;
-  const themeId =
-    typeof parsed.themeId === "string" && parsed.themeId.trim()
-      ? parsed.themeId
-      : DEFAULT_PROJECT.themeId;
-  const importedFont = cleanImportedFont(parsed.importedFont);
-  const themeColors = cleanThemeColors(parsed.themeColors);
-  const scene = cleanScene(parsed.scene);
-  const savedLooks = Array.isArray(parsed.savedLooks)
-    ? parsed.savedLooks.map(cleanLook).filter((look): look is Look => !!look)
-    : [];
-  const fontId = cleanFontId(parsed.fontId, !!importedFont);
-  const slidesByDevice = parsed.slidesByDevice
-    ? Object.fromEntries(
-        Object.entries(parsed.slidesByDevice).map(([device, slides]) => [
-          device,
-          Array.isArray(slides)
-            ? slides.map((slide) => {
-                const migrated = migrateSlide(slide as Slide);
-                // The Play Store banner deck only has one layout. Normalising
-                // here (not while editing) keeps it out of undo history.
-                return device === "feature-graphic" && migrated.layout !== "feature-graphic"
-                  ? { ...migrated, layout: "feature-graphic" as const, transforms: undefined, screenshotSecondary: undefined }
-                  : migrated;
-              })
-            : [],
-        ]),
-      )
-    : {};
-  const duoFace = parsed.duoFace === "outer" ? "outer" : "inner";
-  const orientation = parsed.orientation === "landscape" ? "landscape" : "portrait";
-  if (Array.isArray(slidesByDevice["iphone-duo"])) {
-    slidesByDevice["iphone-duo"] = fitDuoSlidesToFace(slidesByDevice["iphone-duo"] as Slide[], orientation, duoFace);
-  }
-  const merged: ProjectState = {
-    ...DEFAULT_PROJECT,
-    ...parsed,
-    schemaVersion: PROJECT_SCHEMA_VERSION,
-    duoFace,
-    themeId,
-    ...(themeColors ? { themeColors } : { themeColors: undefined }),
-    fontId,
-    ...(importedFont ? { importedFont } : { importedFont: undefined }),
-    ...(scene ? { scene } : { scene: undefined }),
-    ...(savedLooks.length > 0 ? { savedLooks } : { savedLooks: undefined }),
-    connectedCanvas,
-    slidesByDevice: {
-      ...DEFAULT_PROJECT.slidesByDevice,
-      ...slidesByDevice,
-    } as ProjectState["slidesByDevice"],
-  };
-  // Clamp the active locale into the project's locale list so a stale
-  // `locale` (e.g. from a project that dropped languages) doesn't show blank.
-  if (!merged.locales || merged.locales.length === 0) {
-    merged.locales = [...DEFAULT_PROJECT.locales];
-  }
-  if (!merged.locales.includes(merged.locale)) {
-    merged.locale = merged.locales[0];
-  }
-  return merged;
-}
-
 function loadFromLocalStorage(): ProjectState | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    return mergeWithDefaults(JSON.parse(raw) as Partial<ProjectState>);
+    return normalizeProject(JSON.parse(raw) as Partial<ProjectState>);
   } catch {
     return null;
   }
@@ -287,7 +32,7 @@ async function loadFromFile(): Promise<
     if (!resp.ok || !json.ok) return { ok: false, error: json.error || `HTTP ${resp.status}` };
     const revision = resp.headers.get("etag");
     if (!json.state) return { ok: true, state: null, revision };
-    return { ok: true, state: mergeWithDefaults(json.state), revision };
+    return { ok: true, state: normalizeProject(json.state), revision };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "Project file could not be loaded" };
   }
@@ -397,7 +142,6 @@ export function useProject() {
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
-  // Debounced autosave to BOTH localStorage (fast, offline) and file (git-trackable).
   useEffect(() => {
     if (!hydrated || !fileReady) return;
     if (timer.current) clearTimeout(timer.current);

@@ -1,22 +1,32 @@
 export type Device =
   | "iphone"
   | "iphone-duo"
-  | "ipad"
-  | "tvos"
-  | "watchos"
-  | "carplay"
   | "header"
   | "search"
   | "universal"
+  | "ipad"
+  // iPhone Duo's two displays. Each orientation is its own target with its own
+  // deck, so turning the device never rewrites a composed placement.
+  | "duo-outer"
+  | "duo-outer-landscape"
+  | "duo-inner"
+  | "duo-inner-landscape"
+  | "tvos"
+  | "watchos"
+  | "carplay"
   | "mac"
   | "android"
   | "android-7"
   | "android-10"
-  | "feature-graphic";
+  | "feature-graphic"
+  // App Store creative assets (product page header and search results).
+  | "creative-universal"
+  | "creative-header"
+  | "creative-search";
+
+export type DuoFace = "inner" | "outer";
 
 export type Orientation = "portrait" | "landscape";
-/** iPhone Duo face. Open is the inner display; closed is the outer display. */
-export type DuoFace = "inner" | "outer";
 
 export type Platform = "ios" | "macos" | "android";
 
@@ -102,13 +112,12 @@ export type Slide = {
   label: LocalizedText;       // tiny uppercase caption above headline, per locale
   headline: LocalizedText;    // multi-line; newlines are intentional, per locale
   screenshot: string;         // path under /screenshots/ — may contain {locale}
+  duoFace?: DuoFace;
   screenshotSecondary?: string; // for two-devices layout — may contain {locale}
   inverted?: boolean;         // dark background variant
   /** Optional relative font-size scales for built-in caption text. */
   typography?: SlideTypography;
   backgroundColor?: string;   // per-slide hex color override
-  /** iPhone Duo only. Absent follows the project face. */
-  duoFace?: DuoFace;
   // Per-element overrides; when present, replaces layout default placement.
   transforms?: Partial<Record<BuiltInElementId, ElementTransform>>;
   textElements?: TextElement[];
@@ -174,10 +183,6 @@ export type Theme = {
   muted: string;
 };
 
-export type ThemeColorKey = "bg" | "bgAlt" | "fg" | "fgAlt" | "accent" | "accentAlt" | "muted";
-/** Per-theme color edits, keyed by theme id. Only changed colors are stored. */
-export type ThemeColors = Record<string, Partial<Record<ThemeColorKey, string>>>;
-
 // ---------- Scene (deck-wide composition, see lib/scene.ts) ----------
 
 export type SceneBackdrop = "gradient" | "solid" | "aurora" | "spotlight" | "grid" | "dots" | "lines";
@@ -217,11 +222,15 @@ export type Look = {
   inverted: boolean[];
 };
 
+export type ThemeColorKey = "bg" | "bgAlt" | "fg" | "fgAlt" | "accent" | "accentAlt" | "muted";
+export type ThemeColors = Record<string, Partial<Record<ThemeColorKey, string>>>;
+
 export type ProjectState = {
+  themeColors?: ThemeColors;
+  duoFace?: DuoFace;
   schemaVersion?: number;
   appName: string;
   themeId: string;
-  themeColors?: ThemeColors;
   fontId?: ScreenshotFontId;
   importedFont?: ImportedFont;
   // v1 projects render as isolated screens until the user opts into connected crops.
@@ -232,8 +241,6 @@ export type ProjectState = {
   locale: string;
   device: Device;
   orientation: Orientation;
-  /** iPhone Duo only. Absent means the open inner display. */
-  duoFace?: DuoFace;
   // Per-device slide decks so platform switching preserves work
   slidesByDevice: Record<Device, Slide[]>;
   appIcon?: string;    // path under /public (e.g. /app-icon.png)

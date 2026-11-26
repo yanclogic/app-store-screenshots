@@ -1,227 +1,5 @@
-import type { Device, DuoFace, Orientation, Platform, ScreenshotFontId, SlideLayout, Theme, ThemeColorKey, ThemeColors, ThemeId } from "./types";
+import type { ImportedFont, ScreenshotFontId, Theme, ThemeId, ThemeColorKey, ThemeColors } from "./types";
 
-// ---------- Canvas dimensions (design at largest required resolution) ----------
-export const CANVAS: Record<Device, { w: number; h: number; wL?: number; hL?: number }> = {
-  iphone:        { w: 1320, h: 2868 },
-  // iPhone Duo open (inner) canvas. Closed uses the outer sizes in duoCanvas.
-  "iphone-duo":  { w: 2007, h: 2853, wL: 2853, hL: 2007 },
-  ipad:          { w: 2064, h: 2752 },
-  // Apple TV is 16:9 landscape-only. Design at 4K; 1920x1080 is a clean 2x downscale.
-  tvos:          { w: 3840, h: 2160 },
-  // Apple Watch: design at the largest slot Apple accepts (Ultra 422x514) so every
-  // smaller size is a downscale rather than an upscale.
-  watchos:       { w: 422, h: 514 },
-  // CarPlay has NO App Store screenshot slot of its own - see EXPORT_SIZES below.
-  // It is submitted in an iPhone slot, which accepts landscape, so the canvas is
-  // the 6.9" iPhone size turned sideways to fit a wide head unit.
-  carplay:       { w: 2868, h: 1320 },
-  // Optional App Store product-page assets (Oct 2026). Each aspect is its own
-  // canvas: 21:9, 3:2 and 16:9 cannot share a cover-crop.
-  header:        { w: 3840, h: 1646 },
-  search:        { w: 3840, h: 2560 },
-  universal:     { w: 5244, h: 2950 },
-  // Mac App Store is landscape-only 16:10. Design at 2880x1800; every other Mac
-  // slot is an exact 16:10 downscale.
-  mac:           { w: 2880, h: 1800 },
-  android:       { w: 1080, h: 1920 },
-  "android-7":   { w: 1200, h: 1920, wL: 1920, hL: 1200 },
-  "android-10":  { w: 1600, h: 2560, wL: 2560, hL: 1600 },
-  "feature-graphic": { w: 1024, h: 500 },
-};
-
-// ---------- Export sizes per device ----------
-export type ExportSize = { label: string; w: number; h: number };
-
-export const EXPORT_SIZES: Record<Device, ExportSize[]> = {
-  iphone: [
-    { label: '6.9"', w: 1320, h: 2868 },
-    { label: '6.5"', w: 1284, h: 2778 },
-    { label: '6.3"', w: 1206, h: 2622 },
-    { label: '6.1"', w: 1125, h: 2436 },
-  ],
-  "iphone-duo": [
-    { label: "Inner", w: 2007, h: 2853 },
-    { label: "Outer", w: 1398, h: 2034 },
-  ],
-  ipad: [
-    { label: '13" iPad',       w: 2064, h: 2752 },
-    { label: '12.9" iPad Pro', w: 2048, h: 2732 },
-  ],
-  // App Store Connect display type APP_APPLE_TV. Verified 18 Aug 2026 via
-  // `asc screenshots sizes --all`; these are the only accepted dimensions.
-  tvos: [
-    { label: "4K (3840 x 2160)", w: 3840, h: 2160 },
-    { label: "HD (1920 x 1080)", w: 1920, h: 1080 },
-  ],
-  // Apple Watch display types, all verified the same way:
-  //   APP_WATCH_ULTRA 410x502 + 422x514 | SERIES_10 416x496
-  //   SERIES_7 396x484 | SERIES_4 368x448 | SERIES_3 312x390
-  watchos: [
-    { label: "Ultra (422 x 514)",    w: 422, h: 514 },
-    { label: "Ultra (410 x 502)",    w: 410, h: 502 },
-    { label: "Series 10 (416x496)",  w: 416, h: 496 },
-    { label: "Series 7 (396 x 484)", w: 396, h: 484 },
-    { label: "Series 4 (368 x 448)", w: 368, h: 448 },
-    { label: "Series 3 (312 x 390)", w: 312, h: 390 },
-  ],
-  // 🚨 CarPlay has NO display type in App Store Connect - confirmed against its own
-  // metadata, not documentation: `asc screenshots sizes --all` lists APPLE_TV,
-  // VISION_PRO, DESKTOP, IPAD*, IPHONE*, WATCH* and nothing for CarPlay. A CarPlay
-  // app ships inside its iPhone app, so a CarPlay shot is submitted in an iPhone
-  // slot. These are therefore the iPhone sizes on purpose, in landscape (every
-  // iPhone slot accepts both orientations).
-  carplay: [
-    { label: '6.9" landscape', w: 2868, h: 1320 },
-    { label: '6.5" landscape', w: 2778, h: 1284 },
-    { label: '6.3" landscape', w: 2622, h: 1206 },
-    { label: '6.1" landscape', w: 2436, h: 1125 },
-  ],
-  header: [{ label: "21:9", w: 3840, h: 1646 }],
-  search: [
-    { label: "3:2", w: 3840, h: 2560 },
-    { label: "3:2 small", w: 1920, h: 1280 },
-  ],
-  universal: [{ label: "16:9", w: 5244, h: 2950 }],
-  // App Store Connect display type APP_DESKTOP (Mac App Store). These four
-  // 16:10 sizes are the only accepted dimensions.
-  mac: [
-    { label: "2880 x 1800", w: 2880, h: 1800 },
-    { label: "2560 x 1600", w: 2560, h: 1600 },
-    { label: "1440 x 900",  w: 1440, h: 900 },
-    { label: "1280 x 800",  w: 1280, h: 800 },
-  ],
-  android:       [{ label: "Phone",          w: 1080, h: 1920 }],
-  "android-7":   [{ label: '7" Portrait',    w: 1200, h: 1920 }],
-  "android-10":  [{ label: '10" Portrait',   w: 1600, h: 2560 }],
-  "feature-graphic": [{ label: "Feature Graphic", w: 1024, h: 500 }],
-};
-
-// Landscape sizes. Portrait export uses EXPORT_SIZES; switch orientation to emit these.
-export const EXPORT_SIZES_LANDSCAPE: Partial<Record<Device, ExportSize[]>> = {
-  "iphone-duo": [
-    { label: "Inner", w: 2853, h: 2007 },
-    { label: "Outer", w: 2034, h: 1398 },
-  ],
-  "android-7":  [{ label: '7" Landscape',  w: 1920, h: 1200 }],
-  "android-10": [{ label: '10" Landscape', w: 2560, h: 1600 }],
-};
-
-export function supportsLandscape(device: Device): boolean {
-  return device in EXPORT_SIZES_LANDSCAPE;
-}
-
-export function normalizeDuoFace(face: DuoFace | undefined): DuoFace {
-  return face === "outer" ? "outer" : "inner";
-}
-
-/** A slide's own face wins. Otherwise the project face, which defaults to open. */
-export function resolveDuoFace(face: DuoFace | undefined, fallback?: DuoFace): DuoFace {
-  if (face === "inner" || face === "outer") return face;
-  return normalizeDuoFace(fallback);
-}
-
-export function getExportSizes(device: Device, orientation: Orientation, face?: DuoFace): ExportSize[] {
-  const sizes = orientation === "landscape"
-    ? EXPORT_SIZES_LANDSCAPE[device] || EXPORT_SIZES[device]
-    : EXPORT_SIZES[device];
-  if (device !== "iphone-duo") return sizes;
-  const label = normalizeDuoFace(face) === "outer" ? "Outer" : "Inner";
-  return sizes.filter((size) => size.label === label);
-}
-
-/** Export pixels for one Duo face. The editor page is always the open canvas. */
-export function duoCanvas(orientation: Orientation, face?: DuoFace) {
-  if (normalizeDuoFace(face) === "outer") {
-    return orientation === "landscape" ? { cW: 2034, cH: 1398 } : { cW: 1398, cH: 2034 };
-  }
-  return orientation === "landscape" ? { cW: 2853, cH: 2007 } : { cW: 2007, cH: 2853 };
-}
-
-// ---------- Frame aspect ratios ----------
-export const MK_RATIO    = 1022 / 2082; // iPhone PNG mockup
-export const TAB_P_RATIO = 0.667;        // tablet portrait
-export const TAB_L_RATIO = 1.5;          // tablet landscape
-export const IPAD_RATIO  = 0.770;        // iPad
-export const DUO_RATIO   = 2007 / 2853;  // iPhone Duo inner display
-// Hardware frame from the inner-display mockup. Wider than the screen
-// because of the titanium lip. 743×1024 portrait, swapped when landscape.
-export const DUO_FRAME_RATIO = 743 / 1024;
-export const DUO_SCREEN = {
-  L: (40 / 743) * 100,
-  T: (40 / 1024) * 100,
-  W: (663 / 743) * 100,
-  H: (944 / 1024) * 100,
-};
-// Closed outer display. 734×1024 portrait. Camera sits in the screen.
-export const DUO_OUTER_FRAME_RATIO = 734 / 1024;
-export const DUO_OUTER_SCREEN = {
-  L: (41 / 734) * 100,
-  T: (38 / 1024) * 100,
-  W: (652 / 734) * 100,
-  H: (948 / 1024) * 100,
-};
-export const TV_RATIO    = 16 / 9;       // Apple TV - landscape only
-export const WATCH_RATIO = 422 / 514;    // Apple Watch Ultra, the largest accepted slot
-// CarPlay head units vary by vehicle and Apple ships five presets in CarPlay
-// Simulator.app/Contents/Resources/VehicleConfigs: Minimum 748x456, Standard 800x480,
-// Widescreen 1920x720, Portrait 900x1200, Standard Video Playback 1920x1080.
-// "Standard" is the default here; change this constant to target another.
-export const CARPLAY_RATIO = 800 / 480;
-// Mac window: a 16:10 content area under a title bar MAC_TITLE_BAR x the content
-// height tall, so a 16:10 capture (the Mac App Store's own aspect) fills the
-// window without being cropped.
-export const MAC_TITLE_BAR = 0.045;
-export const MAC_RATIO = 16 / (10 * (1 + MAC_TITLE_BAR));
-
-// iPhone mockup screen overlay (pre-measured)
-export const PHONE_SCREEN = {
-  L: (52 / 1022) * 100,
-  T: (46 / 2082) * 100,
-  W: (918 / 1022) * 100,
-  H: (1990 / 2082) * 100,
-  RX: (126 / 918) * 100,
-  RY: (126 / 1990) * 100,
-};
-
-// ---------- Width formula helpers ----------
-export function phoneW(cW: number, cH: number, clamp = 0.84) {
-  return Math.min(clamp, 0.72 * (cH / cW) * MK_RATIO);
-}
-export function phoneWSmall(cW: number, cH: number) {
-  return phoneW(cW, cH, 0.66);
-}
-export function tabletPW(cW: number, cH: number, clamp = 0.80) {
-  return Math.min(clamp, 0.72 * (cH / cW) * TAB_P_RATIO);
-}
-export function tabletLW(cW: number, cH: number, clamp = 0.62) {
-  return Math.min(clamp, 0.75 * (cH / cW) * TAB_L_RATIO);
-}
-export function ipadW(cW: number, cH: number, clamp = 0.75) {
-  return Math.min(clamp, 0.72 * (cH / cW) * IPAD_RATIO);
-}
-export function duoW(cW: number, cH: number, clamp = 0.78, face?: DuoFace) {
-  const ratio = normalizeDuoFace(face) === "outer" ? DUO_OUTER_FRAME_RATIO : DUO_FRAME_RATIO;
-  const frame = cW >= cH ? 1 / ratio : ratio;
-  return Math.min(clamp, 0.72 * (cH / cW) * frame);
-}
-// Clamped low so a 16:9 device clears the 0.28-height caption block on a 16:9 canvas.
-export function tvW(cW: number, cH: number, clamp = 0.58) {
-  return Math.min(clamp, 0.72 * (cH / cW) * TV_RATIO);
-}
-export function watchW(cW: number, cH: number, clamp = 0.52) {
-  return Math.min(clamp, 0.72 * (cH / cW) * WATCH_RATIO);
-}
-// Height-bound on the wide canvas: the head unit must clear the caption block.
-export function carPlayW(cW: number, cH: number, clamp = 0.86) {
-  return Math.min(clamp, 0.58 * (cH / cW) * CARPLAY_RATIO);
-}
-// Contained like the TV: height-bound so the window clears the caption block
-// above or below it on the 16:10 canvas.
-export function macW(cW: number, cH: number, clamp = 0.86) {
-  return Math.min(clamp, 0.58 * (cH / cW) * MAC_RATIO);
-}
-
-// ---------- Themes ----------
 export const DEFAULT_THEME_ID: ThemeId = "clean-light";
 
 export const DEFAULT_SCREENSHOT_FONT_ID: ScreenshotFontId = "template-default";
@@ -252,6 +30,16 @@ export const SCREENSHOT_FONTS: Record<ScreenshotFontId, { name: string; family: 
   // Only offered once a font has been imported; the name shown comes from the file.
   "self-hosted": { name: "Imported font", family: `"${IMPORTED_FONT_FAMILY}", sans-serif` },
 };
+
+/** "Imported font" is only a choice once a font file has been imported. */
+export function fontAvailable(fontId: ScreenshotFontId, importedFont: ImportedFont | undefined): boolean {
+  return fontId !== "self-hosted" || !!importedFont;
+}
+
+/** CSS font-family a project's screenshots are set in. */
+export function screenshotFontFamily(fontId: ScreenshotFontId | undefined): string {
+  return SCREENSHOT_FONTS[fontId || DEFAULT_SCREENSHOT_FONT_ID].family;
+}
 
 export const THEMES: Record<string, Theme> = {
   "clean-light": {
@@ -510,6 +298,15 @@ export function themeById(themeId: string | undefined): Theme {
   return THEMES[themeId || ""] || THEMES[DEFAULT_THEME_ID];
 }
 
+export function hasTheme(themeId: string | undefined): boolean {
+  return !!themeId && !!THEMES[themeId];
+}
+
+export const STORAGE_KEY = "app-store-screenshots:project:v1";
+// v3 adds the iPhone Duo and App Store creative decks. Older editors reject
+// a v3 project instead of loading decks they cannot render.
+export const PROJECT_SCHEMA_VERSION = 3;
+
 export const THEME_COLOR_LABEL: Record<ThemeColorKey, string> = {
   bg: "Background",
   bgAlt: "Alternate background",
@@ -526,58 +323,3 @@ export function projectTheme(themeId: string | undefined, themeColors: ThemeColo
   const edits = themeColors?.[theme.id];
   return edits ? { ...theme, ...edits } : theme;
 }
-
-export function hasTheme(themeId: string | undefined): boolean {
-  return !!themeId && !!THEMES[themeId];
-}
-
-export const STORAGE_KEY = "app-store-screenshots:project:v1";
-export const PROJECT_SCHEMA_VERSION = 2;
-
-// Toolbar platform tabs, in menu order. The platform is also the top-level
-// export folder (ios/…, macos/…, android/…). Mac gets its own tab because App
-// Store Connect lists macOS as a separate platform with its own screenshot set.
-export const PLATFORM_DEVICES: Record<Platform, Device[]> = {
-  ios: ["iphone", "iphone-duo", "ipad", "tvos", "watchos", "carplay", "header", "search", "universal"],
-  macos: ["mac"],
-  android: ["android", "android-7", "android-10", "feature-graphic"],
-};
-
-export const DEVICE_LABEL: Record<Device, string> = {
-  iphone: "iPhone",
-  "iphone-duo": "iPhone Duo",
-  ipad: "iPad",
-  header: "Page Header",
-  search: "Search Results",
-  universal: "Universal 16:9",
-  tvos: "Apple TV",
-  watchos: "Apple Watch",
-  carplay: "CarPlay (iPhone slot)",
-  mac: "Mac",
-  android: "Android Phone",
-  "android-7": 'Android 7" Tablet',
-  "android-10": 'Android 10" Tablet',
-  "feature-graphic": "Feature Graphic",
-};
-
-// Friendly labels for slide layouts (used in dropdowns)
-export const LAYOUT_LABEL: Record<SlideLayout, string> = {
-  hero: "Hero",
-  "device-bottom": "Device bottom",
-  "device-top": "Device top",
-  "two-devices": "Two devices",
-  "no-device": "No device",
-  "split-landscape": "Split (landscape)",
-  "feature-graphic": "Feature graphic",
-};
-
-// Short description shown under each layout name
-export const LAYOUT_HINT: Record<SlideLayout, string> = {
-  hero: "Headline above, device at bottom",
-  "device-bottom": "Headline top, device anchored below",
-  "device-top": "Flipped — device on top",
-  "two-devices": "Layered back + front phones",
-  "no-device": "Big standalone headline",
-  "split-landscape": "Caption left, device right",
-  "feature-graphic": "1024×500 Play Store banner",
-};

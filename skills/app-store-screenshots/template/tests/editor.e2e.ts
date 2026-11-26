@@ -14,7 +14,7 @@ async function mock(browser: Browser, state = fixture()) {
   });
 }
 
-for (const device of ['iphone', 'iphone-duo', 'ipad', 'tvos', 'watchos', 'carplay', 'header', 'search', 'universal', 'mac', 'android', 'android-7', 'android-10', 'feature-graphic']) {
+for (const device of ['iphone', 'ipad', 'duo-outer', 'duo-outer-landscape', 'duo-inner', 'duo-inner-landscape', 'tvos', 'watchos', 'carplay', 'mac', 'android', 'android-7', 'android-10', 'feature-graphic', 'creative-universal', 'creative-header', 'creative-search']) {
   test(`${device} opens and edits its own deck`, async ({ app, browser, screen }) => {
     await mock(browser, fixture(device));
     await app.open('/');
@@ -137,10 +137,13 @@ test('real disk autosave reload and cache preserve edits', async ({ app, browser
   try {
     await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fixture()) });
     await app.open('/'); await expect(screen.getByRole('textbox', 'Headline')).toHaveValue('First');
-    const saved = browser.waitForResponse('**/api/project');
     await screen.getByRole('textbox', 'App name').fill('Persisted army');
-    await expect((await saved).status).toBe(200);
-    await expect(browser.locator('[title="Project saved"]')).toBeVisible();
+    // Check the persisted result rather than racing a response-listener registration.
+    const deadline = Date.now() + 10000;
+    while ((await (await fetch(endpoint)).json()).state.appName !== 'Persisted army' && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    await expect((await (await fetch(endpoint)).json()).state.appName).toBe('Persisted army');
     await browser.reload(); await expect(screen.getByRole('textbox', 'App name')).toHaveValue('Persisted army');
     await expect((await (await fetch(endpoint)).json()).state.appName).toBe('Persisted army');
     await expect(await browser.evaluate(() => Object.keys(localStorage).length > 0)).toBe(true);

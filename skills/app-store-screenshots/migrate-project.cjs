@@ -3,8 +3,8 @@ const path = require("path");
 
 const PROJECT_FILE = "app-store-screenshots.json";
 const DEFAULT_LOCALE = "en";
-const DEVICE_KEYS = ["iphone", "iphone-duo", "ipad", "tvos", "watchos", "carplay", "header", "search", "universal", "mac", "android", "android-7", "android-10", "feature-graphic"];
-const LAYOUTS = ["hero", "device-bottom", "device-top", "two-devices", "no-device", "split-landscape", "feature-graphic"];
+const DEVICE_KEYS = ["iphone", "iphone-duo", "ipad", "tvos", "watchos", "carplay", "header", "search", "universal", "mac", "android", "android-7", "android-10", "feature-graphic", "duo-outer", "duo-outer-landscape", "duo-inner", "duo-inner-landscape", "creative-universal", "creative-header", "creative-search"];
+const LAYOUTS = ["hero", "device-bottom", "device-top", "two-devices", "no-device", "split-landscape", "feature-graphic", "duo-outer", "duo-outer-landscape", "duo-inner", "duo-inner-landscape", "creative-universal", "creative-header", "creative-search"];
 
 function readJson(file) {
   try {
@@ -130,7 +130,7 @@ function migrateSlide(slide, used) {
   };
 }
 
-state.schemaVersion = 2;
+state.schemaVersion = 3;
 state.connectedCanvas = hasExplicitConnectedCanvas ? existingState.connectedCanvas : false;
 // Unique codes like "en", "pt-BR", "zh_Hans"; anything else makes the editor refuse the file.
 const LOCALE_CODE = /^[a-zA-Z0-9]+(?:[-_][a-zA-Z0-9]+)*$/;

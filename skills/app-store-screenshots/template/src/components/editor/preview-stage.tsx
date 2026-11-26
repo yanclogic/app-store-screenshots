@@ -2,26 +2,25 @@
 import * as React from "react";
 import { GalleryHorizontal, Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DEVICE_LABEL, LAYOUT_LABEL } from "@/lib/constants";
+import { DEVICES, canvasSize, centredCrop, creativeSpec, isCreative } from "@/lib/devices";
+import { layoutLabel } from "@/lib/layouts";
 import type {
   Device,
   ElementId,
   ElementTransform,
-  DuoFace,
   Orientation,
   Scene,
   SelectedElement,
   Slide,
   Theme,
 } from "@/lib/types";
-import { DeckCanvas, deckLayout } from "./slide-canvas";
+import { DeckCanvas, SlideCanvas } from "./slide-canvas";
 
 type Props = {
   slides: Slide[];
   activeSlideId: string | null;
   device: Device;
   orientation: Orientation;
-  duoFace?: DuoFace;
   theme: Theme;
   locale: string;
   appName?: string;
@@ -31,18 +30,12 @@ type Props = {
   scene?: Scene;
   selectedElement: SelectedElement | null;
   onActiveSlideChange: (id: string) => void;
-  onLabelChange: (slide: Slide, v: string) => void;
-  onHeadlineChange: (slide: Slide, v: string) => void;
+  onLabelChange: (slideId: string, v: string) => void;
+  onHeadlineChange: (slideId: string, v: string) => void;
   onTextElementTextChange: (slideId: string, id: string, v: string) => void;
   onElementChange: (slideId: string, id: ElementId, t: ElementTransform) => void;
   onSelectElement: (element: SelectedElement | null) => void;
 };
-
-const MIN_ZOOM = 0.05;
-const MAX_ZOOM = 2;
-const PAD_X = 96;
-const PAD_Y = 80 + 48;
-const clampZoom = (value: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(value.toFixed(3))));
 
 // Fits one full-resolution screen inside the viewport while keeping the whole
 // deck horizontally scrollable as one connected canvas.
@@ -51,7 +44,6 @@ export function PreviewStage({
   activeSlideId,
   device,
   orientation,
-  duoFace,
   theme,
   locale,
   appName,
@@ -72,24 +64,20 @@ export function PreviewStage({
   const suppressNextActiveScreenPanRef = React.useRef(false);
   const [fitScale, setFitScale] = React.useState(0.2);
   const [zoom, setZoom] = React.useState(1);
-  const layout = deckLayout(slides, device, orientation, duoFace);
+  const { cW, cH } = canvasSize(device, orientation);
+  const totalW = Math.max(1, slides.length) * cW;
+  const scale = fitScale * zoom;
   const activeIndex = Math.max(0, slides.findIndex((slide) => slide.id === activeSlideId));
   const activeSlide = slides[activeIndex] || slides[0] || null;
   const activeId = activeSlide?.id;
-  const activeBox = layout.boxes[activeIndex] || { cW: layout.totalW, cH: layout.height };
-  const { cW, cH } = activeBox;
-  const totalW = layout.totalW;
-  const scale = fitScale * zoom;
-  const offsetsRef = React.useRef(layout.offsets);
-  offsetsRef.current = layout.offsets;
 
   React.useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const update = () => {
       const rect = el.getBoundingClientRect();
-      const sx = (rect.width - PAD_X) / cW;
-      const sy = (rect.height - PAD_Y) / cH;
+      const sx = (rect.width - 96) / cW;
+      const sy = (rect.height - 96) / cH;
       setFitScale(Math.max(0.05, Math.min(sx, sy)));
     };
     update();
@@ -102,31 +90,26 @@ export function PreviewStage({
     setZoom(1);
   }, [device, orientation]);
 
-  // ⌘/Ctrl + wheel and trackpad pinch (reported as ctrl + wheel) zoom the deck.
   React.useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
-    const onWheel = (e: WheelEvent) => {
+    const wheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
-      setZoom((value) => clampZoom(value * Math.exp(-e.deltaY * 0.01)));
+      setZoom(v => Math.max(0.05, Math.min(2, v * Math.exp(-e.deltaY * 0.01))));
     };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
   }, []);
-
   const fitAllScreens = () => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const sx = (scroller.clientWidth - PAD_X) / (totalW * fitScale);
-    const sy = (scroller.clientHeight - PAD_Y) / (layout.height * fitScale);
-    setZoom(clampZoom(Math.min(1, sx, sy)));
+    const el = scrollerRef.current;
+    if (el) setZoom(Math.max(0.05, Math.min(1, (el.clientWidth - 96) / (totalW * fitScale), (el.clientHeight - 128) / (cH * fitScale))));
   };
 
   const panToActiveScreen = React.useCallback((nextScale: number) => {
     const scroller = scrollerRef.current;
     if (!scroller || !activeId) return;
-    const screenLeft = (offsetsRef.current[activeIndex] || 0) * nextScale;
+    const screenLeft = activeIndex * cW * nextScale;
     const screenWidth = cW * nextScale;
     const targetLeft = Math.max(0, screenLeft - (scroller.clientWidth - screenWidth) / 2);
     scroller.scrollTo({ left: targetLeft, behavior: "smooth" });
@@ -155,11 +138,11 @@ export function PreviewStage({
       ref={containerRef}
       className="relative h-full w-full overflow-hidden bg-[radial-gradient(70%_70%_at_50%_35%,_hsl(var(--background))_0%,_hsl(var(--muted))_100%)]"
     >
-      <div ref={scrollerRef} className="h-full w-full overflow-auto px-12 pb-12 pt-20">
+      <div ref={scrollerRef} className="h-full w-full overflow-auto p-12">
         <div
           style={{
             width: totalW * scale,
-            height: layout.height * scale,
+            height: cH * scale,
             position: "relative",
             flexShrink: 0,
             filter: "drop-shadow(0 32px 42px rgba(15, 23, 42, 0.18))",
@@ -168,7 +151,7 @@ export function PreviewStage({
           <div
             style={{
               width: totalW,
-              height: layout.height,
+              height: cH,
               transform: `scale(${scale})`,
               transformOrigin: "top left",
             }}
@@ -177,7 +160,6 @@ export function PreviewStage({
               slides={slides}
               device={device}
               orientation={orientation}
-              duoFace={duoFace}
               theme={theme}
               locale={locale}
               appName={appName}
@@ -191,14 +173,8 @@ export function PreviewStage({
               activeSlideId={activeSlide?.id || null}
               showGuides
               edit={{
-                onLabelChange: (slideId, value) => {
-                  const slide = slides.find((s) => s.id === slideId);
-                  if (slide) onLabelChange(slide, value);
-                },
-                onHeadlineChange: (slideId, value) => {
-                  const slide = slides.find((s) => s.id === slideId);
-                  if (slide) onHeadlineChange(slide, value);
-                },
+                onLabelChange,
+                onHeadlineChange,
                 onTextElementTextChange,
                 onElementChange,
                 onSelectElement,
@@ -210,13 +186,13 @@ export function PreviewStage({
       </div>
 
       <div className="pointer-events-none absolute left-4 top-4 flex items-center gap-1.5 rounded-md bg-background/80 px-2 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur">
-        <span className="font-medium text-foreground">{DEVICE_LABEL[device]}</span>
+        <span className="font-medium text-foreground">{DEVICES[device].label}</span>
         {activeSlide && (
           <>
             <span aria-hidden>·</span>
             <span>Screen {activeIndex + 1}</span>
             <span aria-hidden>·</span>
-            <span>{LAYOUT_LABEL[activeSlide.layout]}</span>
+            <span>{layoutLabel(activeSlide.layout, device)}</span>
           </>
         )}
         {orientation === "landscape" && (
@@ -233,7 +209,24 @@ export function PreviewStage({
         )}
       </div>
 
+      {isCreative(device) && creativeSpec(device).crops.length > 0 && activeSlide && (
+        <PlacementPreviews
+          slide={activeSlide}
+          index={activeIndex}
+          count={slides.length}
+          device={device}
+          orientation={orientation}
+          theme={theme}
+          locale={locale}
+          appName={appName}
+          appIcon={appIcon}
+          fontFamily={fontFamily}
+          scene={scene}
+        />
+      )}
+
       <div className="absolute bottom-4 right-4 flex items-center gap-1.5 rounded-md bg-background/85 px-1.5 py-1 text-[10px] tabular-nums text-muted-foreground shadow-sm backdrop-blur">
+        <Button type="button" variant="ghost" size="icon" className="h-6 w-6" onClick={fitAllScreens} title="Fit all screens" aria-label="Fit all screens"><GalleryHorizontal className="h-3.5 w-3.5" /></Button>
         <span className="px-1">{slides.length}× {cW}×{cH}</span>
         <span aria-hidden className="text-border">|</span>
         <Button
@@ -241,8 +234,8 @@ export function PreviewStage({
           variant="ghost"
           size="icon"
           className="h-6 w-6"
-          onClick={() => setZoom((value) => clampZoom(value / 1.25))}
-          disabled={zoom <= MIN_ZOOM}
+          onClick={() => setZoom((value) => Math.max(0.05, Number((value - 0.1).toFixed(2))))}
+          disabled={zoom <= 0.05}
           title="Zoom out"
           aria-label="Zoom out"
         >
@@ -254,23 +247,12 @@ export function PreviewStage({
           variant="ghost"
           size="icon"
           className="h-6 w-6"
-          onClick={() => setZoom((value) => clampZoom(value * 1.25))}
-          disabled={zoom >= MAX_ZOOM}
+          onClick={() => setZoom((value) => Math.min(2, Number((value + 0.1).toFixed(2))))}
+          disabled={zoom >= 2}
           title="Zoom in"
           aria-label="Zoom in"
         >
           <ZoomIn className="h-3.5 w-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-6 w-6"
-          onClick={fitAllScreens}
-          title="Fit all screens"
-          aria-label="Fit all screens"
-        >
-          <GalleryHorizontal className="h-3.5 w-3.5" />
         </Button>
         <Button
           type="button"
@@ -287,6 +269,82 @@ export function PreviewStage({
           <Maximize2 className="h-3.5 w-3.5" />
         </Button>
       </div>
+    </div>
+  );
+}
+
+// How the active universal creative reads in each App Store placement, using
+// the same estimated crops as the canvas guides. Rendered like an export.
+function PlacementPreviews({
+  slide,
+  index,
+  count,
+  device,
+  orientation,
+  theme,
+  locale,
+  appName,
+  appIcon,
+  fontFamily,
+  scene,
+}: {
+  slide: Slide;
+  index: number;
+  count: number;
+  device: Device;
+  orientation: Orientation;
+  theme: Theme;
+  locale: string;
+  appName?: string;
+  appIcon?: string;
+  fontFamily: string;
+  scene?: Scene;
+}) {
+  const { cW, cH } = canvasSize(device, orientation);
+  const crops = isCreative(device) ? creativeSpec(device).crops : [];
+  return (
+    <div
+      aria-label="Placement previews"
+      className="pointer-events-none absolute bottom-4 left-4 hidden items-end gap-3 rounded-md bg-background/85 p-2 shadow-sm backdrop-blur md:flex"
+    >
+      {crops.map((crop) => {
+        const r = centredCrop(cW, cH, crop.aspect);
+        const width = crop.aspect > 2 ? 240 : 150;
+        const k = width / r.w;
+        return (
+          <figure key={crop.label} className="space-y-1">
+            <div className="relative overflow-hidden rounded-sm ring-1 ring-black/10" style={{ width, height: r.h * k }}>
+              <div
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: cW,
+                  height: cH,
+                  transform: `scale(${k}) translate(${-r.x}px, ${-r.y}px)`,
+                  transformOrigin: "top left",
+                }}
+              >
+                <SlideCanvas
+                  slide={slide}
+                  device={device}
+                  orientation={orientation}
+                  theme={theme}
+                  locale={locale}
+                  appName={appName}
+                  appIcon={appIcon}
+                  fontFamily={fontFamily}
+                  scene={scene}
+                  stripIndex={index}
+                  stripCount={count}
+                  hideEmpty
+                />
+              </div>
+            </div>
+            <figcaption className="text-[10px] text-muted-foreground">{crop.label.replace(" crop", "")} (estimated crop)</figcaption>
+          </figure>
+        );
+      })}
     </div>
   );
 }

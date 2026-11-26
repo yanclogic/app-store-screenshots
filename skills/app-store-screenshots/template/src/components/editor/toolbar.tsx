@@ -28,16 +28,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  DEVICE_LABEL,
-  IMPORTED_FONT_FAMILY,
-  PLATFORM_DEVICES,
-  SCREENSHOT_FONTS,
-  THEMES,
-  supportsLandscape,
-  projectTheme,
-} from "@/lib/constants";
-import { detectPlatform } from "@/lib/defaults";
+import { IMPORTED_FONT_FAMILY, SCREENSHOT_FONTS, THEMES, projectTheme } from "@/lib/constants";
+import { DEVICES, deviceForOrientation, orientationOf, platformDevices as devicesOf, platformOf as detectPlatform, supportsLandscape } from "@/lib/devices";
 import type { Device, ImportedFont, Orientation, Platform, Scene, ScreenshotFontId, Theme, ThemeColors } from "@/lib/types";
 import { FontImporter, type FontImporterHandle } from "./font-importer";
 import { ScenePlayground } from "./scene-playground";
@@ -105,8 +97,9 @@ export function Toolbar(props: Props) {
 
   const showLocale = props.locales.length > 1;
 
-  const deviceLabel = DEVICE_LABEL[props.device];
-  const platformDevices = PLATFORM_DEVICES[platform];
+  const pickerDevice = deviceForOrientation(props.device, "portrait");
+  const deviceLabel = DEVICES[pickerDevice].label;
+  const platformDevices = devicesOf(platform).filter((d) => deviceForOrientation(d, "portrait") === d);
   const activeTheme = projectTheme(props.themeId, props.themeColors);
 
   const fontImporter = React.useRef<FontImporterHandle>(null);
@@ -243,8 +236,8 @@ export function Toolbar(props: Props) {
       {/* Mac has a single device, so the tab alone says which deck is open. */}
       {platformDevices.length > 1 && (
         <Select
-          value={props.device}
-          onValueChange={(v) => props.setDevice(v as Device)}
+          value={pickerDevice}
+          onValueChange={(v) => props.setDevice(deviceForOrientation(v as Device, props.orientation))}
           disabled={props.busy}
         >
           <SelectTrigger className="h-8 w-44 text-xs" aria-label="Device" title="Device">
@@ -252,7 +245,7 @@ export function Toolbar(props: Props) {
           </SelectTrigger>
           <SelectContent>
             {platformDevices.map((d) => (
-              <SelectItem key={d} value={d}>{DEVICE_LABEL[d]}</SelectItem>
+              <SelectItem key={d} value={d}>{DEVICES[d].label}</SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -260,7 +253,7 @@ export function Toolbar(props: Props) {
 
       {hasLandscape && (
         <Select
-          value={props.orientation}
+          value={orientationOf(props.device, props.orientation)}
           onValueChange={(v) => props.setOrientation(v as Orientation)}
           disabled={props.busy}
         >
@@ -366,7 +359,7 @@ export function Toolbar(props: Props) {
                     )
                   }
                 >
-                  {DEVICE_LABEL[device]}
+                  {DEVICES[device].label}
                 </DropdownMenuCheckboxItem>
               ))}
               <DropdownMenuSeparator />

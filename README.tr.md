@@ -91,3 +91,5 @@ Yukarıdaki yeni özellikler dahil editörün iç yapısı [`skills/app-store-sc
 ## Lisans ve Emeği Geçenler
 
 MIT. Skill'i ve editörü [Parth Jadhav](https://www.parthjadhav.com/) oluşturdu; bu fork yukarıda listelenen değişiklikleri ekliyor.
+
+Kaynak repo `e889033` sürümüne kadar birleştirildi. Renk düzenleyici, çoklu cihaz export ve yakınlaştırma korundu. Yeni Duo ekranları, kreatif hedefler ve ölçülen çerçeveler eklendi; eski `iphone-duo`, `header`, `search`, `universal` projeleri kendi tuvalleriyle açılır.

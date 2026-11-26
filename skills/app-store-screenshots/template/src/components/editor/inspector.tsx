@@ -35,10 +35,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { LAYOUT_HINT, LAYOUT_LABEL } from "@/lib/constants";
+import { DEVICES, canvasSize, deviceForOrientation, duoCompanion, isCreative, isDuoDevice, orientationOf } from "@/lib/devices";
+import { captureFits, duoGeometry } from "@/lib/frame-assets";
+import { withDuoFace, elementRects, elementZ, getElementTransform, selectableLayouts, isFeatureGraphic as isBanner, layoutHint, layoutLabel, showsDevice } from "@/lib/layouts";
 import { COPY_IDEA_SLOTS } from "@/lib/copy-ideas";
-import { detectPlatform, nid } from "@/lib/defaults";
-import { img } from "@/lib/image-cache";
+import { nid } from "@/lib/defaults";
+import { img, imgSize } from "@/lib/image-cache";
 import {
   isBuiltInElementId,
   imageElementKey,
@@ -48,7 +50,7 @@ import {
   textElementKey,
   toTextElementId,
 } from "@/lib/elements";
-import { pickText, writeLocalized } from "@/lib/locale";
+import { pickText, resolveScreenshot, writeLocalized } from "@/lib/locale";
 import { slideColors } from "@/lib/contrast";
 import { cn } from "@/lib/utils";
 import {
@@ -63,7 +65,6 @@ import {
 import type {
   BuiltInElementId,
   Device,
-  DuoFace,
   ElementId,
   ElementTransform,
   ImageElement,
@@ -77,14 +78,11 @@ import type {
 import { BackgroundControls } from "./background-controls";
 import { ScreenshotPicker } from "./screenshot-picker";
 import { CalloutControls } from "./callout-controls";
-import { calloutAvailable, deviceSizeBasis, getCanvas, getElementTransform } from "./slide-canvas";
 
 type Props = {
   slide: Slide;
   device: Device;
   orientation: Orientation;
-  duoFace?: DuoFace;
-  setDuoFace: (face: DuoFace) => void;
   theme: Theme;
   locale: string;
   appIcon?: string;
@@ -107,8 +105,6 @@ export function Inspector({
   slide,
   device,
   orientation,
-  duoFace,
-  setDuoFace,
   theme,
   locale,
   appIcon,
@@ -118,13 +114,11 @@ export function Inspector({
   onUpdate,
   onSelectElement,
 }: Props) {
-  const face = slide.duoFace === "inner" || slide.duoFace === "outer" ? slide.duoFace : (duoFace === "outer" ? "outer" : "inner");
-  const isFeatureGraphic = device === "feature-graphic" || slide.layout === "feature-graphic";
-  const isNoDevice = slide.layout === "no-device";
-  const layoutValue = device === "feature-graphic" ? "feature-graphic" : slide.layout;
-  const layoutOptions = Object.entries(LAYOUT_LABEL).filter(([layout]) =>
-    device === "feature-graphic" ? layout === "feature-graphic" : layout !== "feature-graphic",
-  );
+  const isFeatureGraphic = isBanner(slide, device);
+  const drawn = elementRects(slide, device, orientation);
+  const layoutOptions = selectableLayouts(device).map((layout) => [layout, layoutLabel(layout, device)] as const);
+  // On iPhone Duo the back device is the other display, so it needs its own capture.
+  const companion = isDuoDevice(device) ? duoCompanion(device) : null;
   const localeLabel = slide.label?.[locale] ?? "";
   const localeHeadline = slide.headline?.[locale] ?? "";
   // When the active locale is empty, surface the fallback (typically en) as
@@ -148,39 +142,25 @@ export function Inspector({
             editing · {locale.toUpperCase()}
           </span>
         </div>
-        <p className="text-xs text-muted-foreground">{LAYOUT_HINT[layoutValue]}</p>
+        <p className="text-xs text-muted-foreground">{layoutHint(slide.layout, device)}</p>
       </div>
 
       <div className="flex-1 space-y-4 overflow-y-auto p-3">
-        {detectPlatform(device) === "ios" && (
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <Label className="text-xs">Duo screen</Label>
-              <span className="text-[10px] text-muted-foreground">This screen only</span>
-            </div>
-            <Select value={face} onValueChange={(value) => setDuoFace(value as DuoFace)}>
-              <SelectTrigger aria-label="Duo screen">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="inner">Open</SelectItem>
-                <SelectItem value="outer">Closed</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        )}
+        {device === "iphone-duo" && <div className="space-y-2"><Label>iPhone Duo display</Label><Select value={slide.duoFace ?? "inner"} onValueChange={(v) => onChange(withDuoFace(slide, orientation, v as "inner" | "outer"))}><SelectTrigger aria-label="iPhone Duo display"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="inner">Open</SelectItem><SelectItem value="outer">Closed</SelectItem></SelectContent></Select></div>}
 
         <div className="space-y-1.5">
           <Label className="text-xs">Layout</Label>
           <Select
-            value={layoutValue}
+            value={slide.layout}
             onValueChange={(layout) => {
               const next = layout as SlideLayout;
               onChange({
                 layout: next,
                 transforms: undefined,
                 screenshotSecondary:
-                  next === "two-devices" ? slide.screenshotSecondary || slide.screenshot : slide.screenshotSecondary,
+                  next === "two-devices" && !companion
+                    ? slide.screenshotSecondary || slide.screenshot
+                    : slide.screenshotSecondary,
               });
             }}
           >
@@ -196,6 +176,16 @@ export function Inspector({
             </SelectContent>
           </Select>
         </div>
+
+        {isCreative(device) && (
+          <p className="rounded-md border border-green-600/30 bg-green-600/5 p-2 text-[11px] leading-relaxed text-muted-foreground">
+            Keep the message and focal art inside the green <span className="font-medium text-foreground">art safe area</span>
+            {device === "creative-universal"
+              ? "; the backdrop fills the rest. One universal asset is used for both the product page header and search results. The dashed crops are estimates. Check the real result with App Store Connect's Preview tool."
+              : "; the backdrop fills the rest."}{" "}
+            Write a short brand line here; don&apos;t reuse a long screenshot headline.
+          </p>
+        )}
 
         <BackgroundControls slide={isFeatureGraphic ? { ...slide, inverted: slide.inverted ?? true } : slide} theme={theme} onChange={onChange} />
 
@@ -230,10 +220,10 @@ export function Inspector({
 
         <TypographySection slide={slide} isFeatureGraphic={isFeatureGraphic} onChange={onChange} />
 
-        {!isFeatureGraphic && !isNoDevice && (
+        {(drawn.device || drawn.deviceSecondary) && (
           <div className="space-y-1.5">
             <Label className="text-xs">
-              {slide.layout === "two-devices" ? "Front device screenshot" : "Screenshot"}
+              {drawn.deviceSecondary ? "Front device screenshot" : "Screenshot"}
             </Label>
             <ScreenshotPicker
               label="Primary"
@@ -241,28 +231,24 @@ export function Inspector({
               locale={locale}
               onChange={(v) => onChange({ screenshot: v })}
             />
+            <CaptureNote device={device} src={resolveScreenshot(slide.screenshot, locale)} />
           </div>
         )}
 
-        {!isFeatureGraphic && !isNoDevice && (
-          <DeviceSizeControl
-            slide={slide}
-            device={device}
-            orientation={orientation}
-            duoFace={face}
-            onChange={onChange}
-          />
-        )}
-
-        {slide.layout === "two-devices" && (
+        {drawn.deviceSecondary && (
           <div className="space-y-1.5">
-            <Label className="text-xs">Back device screenshot</Label>
+            <Label className="text-xs">
+              {companion ? `${DEVICES[companion].label} screenshot` : "Back device screenshot"}
+            </Label>
             <ScreenshotPicker
-              label="Secondary (back layer)"
+              label={companion ? DEVICES[companion].label : "Secondary (back layer)"}
               value={slide.screenshotSecondary || ""}
               locale={locale}
               onChange={(v) => onChange({ screenshotSecondary: v })}
             />
+            {companion && (
+              <CaptureNote device={companion} src={resolveScreenshot(slide.screenshotSecondary, locale)} />
+            )}
           </div>
         )}
 
@@ -271,7 +257,7 @@ export function Inspector({
           device={device}
           orientation={orientation}
           locale={locale}
-          available={calloutAvailable(slide, device)}
+          available={showsDevice(slide, device)}
           onChange={onChange}
           onSelectElement={onSelectElement}
         />
@@ -282,7 +268,6 @@ export function Inspector({
             defaultTextColor={slideColors(theme, slide).fg}
             device={device}
             orientation={orientation}
-            duoFace={face}
             locale={locale}
             selectedElementId={selectedElementId}
             onChange={onChange}
@@ -305,95 +290,17 @@ export function Inspector({
   );
 }
 
-const DEVICE_SIZE_MIN = 0.4;
-const DEVICE_SIZE_MAX = 1.3;
-
-function DeviceSizeControl({
-  slide,
-  device,
-  orientation,
-  duoFace,
-  onChange,
-}: {
-  slide: Slide;
-  device: Device;
-  orientation: Orientation;
-  duoFace?: DuoFace;
-  onChange: (patch: Partial<Slide>) => void;
-}) {
-  const basis = deviceSizeBasis(slide, device, orientation, duoFace);
-  if (!basis) return null;
-  const saved = slide.transforms?.device;
-  const currentWidth = saved?.width ?? basis.large.width;
-  const scale = currentWidth / basis.large.width;
-  const pct = Math.round(scale * 100);
-  const small = Math.abs(scale - basis.smallScale) < 0.03;
-  const large = Math.abs(scale - 1) < 0.03;
-
-  function applyScale(next: number) {
-    const clamped = Math.min(DEVICE_SIZE_MAX, Math.max(DEVICE_SIZE_MIN, next));
-    const width = basis!.large.width * clamped;
-    const height = width / basis!.frameAspect;
-    const box = saved ?? basis!.large;
-    const cx = box.x + box.width / 2;
-    const cy = box.y + box.height / 2;
-    const deviceTransform: ElementTransform = {
-      x: cx - width / 2,
-      y: cy - height / 2,
-      width,
-      height,
-      rotation: saved?.rotation ?? 0,
-      zIndex: saved?.zIndex ?? 3,
-    };
-    onChange({ transforms: { ...slide.transforms, device: deviceTransform } });
-  }
-
+// iPhone Duo frames show a capture uncropped only when it came from that display.
+function CaptureNote({ device, src }: { device: Device; src: string }) {
+  if (!isDuoDevice(device)) return null;
+  const { w, h } = DEVICES[device].canvas;
+  const fits = !src || captureFits(imgSize(src), duoGeometry(device).screenAspect, device);
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <Label className="text-xs">Device size</Label>
-        <span className="text-[10px] text-muted-foreground">This screen only</span>
-      </div>
-      <div className="grid grid-cols-2 gap-1">
-        <Button
-          type="button"
-          size="sm"
-          variant={small ? "default" : "outline"}
-          className="h-8"
-          aria-pressed={small}
-          onClick={() => applyScale(basis.smallScale)}
-        >
-          Small
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant={large ? "default" : "outline"}
-          className="h-8"
-          aria-pressed={large}
-          onClick={() => applyScale(1)}
-        >
-          Large
-        </Button>
-      </div>
-      <div className="space-y-1">
-        <div className="flex items-center justify-between">
-          <Label className="text-[11px] text-muted-foreground">Image size</Label>
-          <span className="w-9 text-right text-[11px] tabular-nums text-muted-foreground">{pct}%</span>
-        </div>
-        <input
-          type="range"
-          min={Math.round(DEVICE_SIZE_MIN * 100)}
-          max={Math.round(DEVICE_SIZE_MAX * 100)}
-          step={1}
-          value={Math.min(130, Math.max(40, pct))}
-          onChange={(event) => applyScale(Number(event.target.value) / 100)}
-          className="w-full"
-          aria-label="Image size"
-          aria-valuetext={`${pct}%`}
-        />
-      </div>
-    </div>
+    <p className={cn("text-[11px] leading-relaxed", fits ? "text-muted-foreground" : "text-amber-600")}>
+      {fits
+        ? `Use a ${w} × ${h} capture from the ${DEVICES[deviceForOrientation(device, "portrait")].label} display${orientationOf(device, "portrait") === "landscape" ? " in landscape" : ""}.`
+        : `This capture isn't ${w} × ${h} (${DEVICES[device].label}), so it is letterboxed, not cropped. Capture on that display.`}
+    </p>
   );
 }
 
@@ -441,7 +348,6 @@ function ElementTransformControls({
   defaultTextColor,
   device,
   orientation,
-  duoFace,
   locale,
   selectedElementId,
   onChange,
@@ -452,17 +358,13 @@ function ElementTransformControls({
   defaultTextColor: string;
   device: Device;
   orientation: Orientation;
-  duoFace?: DuoFace;
   locale: string;
   selectedElementId: ElementId | null;
   onChange: (patch: Partial<Slide>) => void;
   onUpdate: (update: (slide: Slide) => Partial<Slide>) => void;
   onSelectElement: (id: ElementId | null) => void;
 }) {
-  const present: ElementId[] = ["caption"];
-  if (slide.layout !== "no-device") present.push("device");
-  if (slide.layout === "two-devices") present.push("deviceSecondary");
-  if (slide.callout && calloutAvailable(slide, device)) present.push("callout");
+  const present: ElementId[] = Object.keys(elementRects(slide, device, orientation)) as BuiltInElementId[];
   for (const element of slide.textElements || []) present.push(toTextElementId(element.id));
   for (const element of slide.imageElements || []) present.push(toImageElementId(element.id));
 
@@ -470,9 +372,9 @@ function ElementTransformControls({
   const activeId =
     selectedElementId && present.includes(selectedElementId) ? selectedElementId : null;
   const activeTransform = activeId
-    ? getElementTransform(slide, device, orientation, activeId, duoFace)
+    ? getElementTransform(slide, device, orientation, activeId)
     : undefined;
-  const { cW, cH } = getCanvas(device, orientation, duoFace);
+  const { cW, cH } = canvasSize(device, orientation);
   const activeTextElement =
     activeId && isTextElementId(activeId)
       ? slide.textElements?.find((element) => element.id === textElementKey(activeId))
@@ -483,7 +385,7 @@ function ElementTransformControls({
       : null;
 
   function getTransform(id: ElementId) {
-    return getElementTransform(slide, device, orientation, id, duoFace);
+    return getElementTransform(slide, device, orientation, id);
   }
 
   function patchElement(id: ElementId, patch: Partial<ElementTransform>) {
@@ -580,7 +482,7 @@ function ElementTransformControls({
     const zIndex =
       Math.max(
         5,
-        ...present.map((elementId) => getTransform(elementId)?.zIndex ?? defaultZ(elementId)),
+        ...present.map((elementId) => elementZ(slide, elementId)),
       ) + 1;
     const element: TextElement = {
       id,
@@ -601,9 +503,9 @@ function ElementTransformControls({
   }
 
   function addImageElement() {
-    const { cW, cH } = getCanvas(device, orientation, duoFace);
+    const { cW, cH } = canvasSize(device, orientation);
     const id = nid();
-    const zIndex = Math.max(5, ...present.map((elementId) => getTransform(elementId)?.zIndex ?? defaultZ(elementId))) + 1;
+    const zIndex = Math.max(5, ...present.map((elementId) => elementZ(slide, elementId))) + 1;
     const element: ImageElement = {
       id,
       src: "",
@@ -621,12 +523,9 @@ function ElementTransformControls({
     onSelectElement(toImageElementId(id));
   }
 
-  // Z-order: re-rank zIndex among present elements so they remain contiguous.
   function reorder(id: ElementId, dir: "front" | "back" | "up" | "down") {
     const ranked = [...present].sort((a, b) => {
-      const za = getTransform(a)?.zIndex ?? defaultZ(a);
-      const zb = getTransform(b)?.zIndex ?? defaultZ(b);
-      return za - zb;
+      return elementZ(slide, a) - elementZ(slide, b);
     });
     const idx = ranked.indexOf(id);
     if (idx === -1) return;
@@ -1280,13 +1179,4 @@ function elementLabel(id: ElementId): string {
   if (isBuiltInElementId(id)) return ELEMENT_LABEL[id];
   if (isImageElementId(id)) return "Image";
   return "Text";
-}
-
-function defaultZ(id: ElementId): number {
-  if (isTextElementId(id)) return 5;
-  if (isImageElementId(id)) return 5;
-  if (id === "deviceSecondary") return 2;
-  if (id === "device") return 3;
-  if (id === "callout") return 5;
-  return 4; // caption on top
 }
